@@ -65,6 +65,10 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ ok: false, message: 'Thiếu thông tin bắt buộc: name, price, category_id' });
     }
 
+    if (Number.isNaN(Number(price)) || Number(price) < 0) {
+      return res.status(400).json({ ok: false, message: 'Giá sản phẩm (price) không được âm' });
+    }
+
     const [result] = await pool.query(
       `INSERT INTO products (name, price, image_url, description, stock, category_id)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -85,6 +89,15 @@ router.post('/', async (req, res, next) => {
 router.put('/:id', async (req, res, next) => {
   try {
     const { name, price, image_url, description, stock, category_id } = req.body;
+
+    if (!name || price == null || !category_id) {
+      return res.status(400).json({ ok: false, message: 'Thiếu thông tin bắt buộc: name, price, category_id' });
+    }
+
+    if (Number.isNaN(Number(price)) || Number(price) < 0) {
+      return res.status(400).json({ ok: false, message: 'Giá sản phẩm (price) không được âm' });
+    }
+
     const [result] = await pool.query(
       `UPDATE products 
        SET name = ?, price = ?, image_url = ?, description = ?, stock = ?, category_id = ?
@@ -97,6 +110,27 @@ router.put('/:id', async (req, res, next) => {
     }
 
     res.json({ ok: true, message: 'Cập nhật sản phẩm thành công' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/products/:id/stock (Cập nhật số lượng tồn kho)
+router.patch('/:id/stock', async (req, res, next) => {
+  try {
+    const { stock } = req.body;
+
+    if (typeof stock !== 'number' || Number.isNaN(stock) || stock < 0) {
+      return res.status(400).json({ ok: false, message: 'Số lượng tồn kho (stock) phải là số không âm' });
+    }
+
+    const [result] = await pool.query('UPDATE products SET stock = ? WHERE id = ?', [stock, req.params.id]);
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ ok: false, message: 'Không tìm thấy sản phẩm' });
+    }
+
+    res.json({ ok: true, message: 'Cập nhật tồn kho thành công', data: { id: Number(req.params.id), stock } });
   } catch (err) {
     next(err);
   }
