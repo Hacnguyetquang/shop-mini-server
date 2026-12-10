@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const ORDER_STATUSES = ["pending", "confirmed", "shipping", "delivered", "cancelled"];
+
 export const orderSchema = z.object({
   customerName: z.string().trim().min(2, "Họ tên tối thiểu 2 ký tự").max(100),
   phone: z.string().trim().regex(/^0\d{9}$/, "Số điện thoại gồm 10 số, bắt đầu bằng 0"),
@@ -12,4 +14,12 @@ export const orderSchema = z.object({
       })
     )
     .min(1, "Giỏ hàng đang trống"),
+});
+
+export const orderQuerySchema = z.object({
+  status: z.enum(ORDER_STATUSES).optional(),
+});
+
+export const updateOrderStatusSchema = z.object({
+  status: z.enum(ORDER_STATUSES),
 });

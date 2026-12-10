@@ -50,6 +50,26 @@ export async function create({ customerName, phone, address, items, userId = nul
   }
 }
 
+export async function findAll({ status } = {}) {
+  const where = [];
+  const params = [];
+
+  if (status) {
+    where.push("status = ?");
+    params.push(status);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const [rows] = await pool.query(
+    `SELECT id, user_id AS userId, customer_name AS customerName, phone, address,
+            total, status, created_at AS createdAt
+     FROM orders ${whereSql}
+     ORDER BY id DESC`,
+    params
+  );
+  return rows;
+}
+
 export async function findById(id) {
   const [orders] = await pool.query(
     `SELECT id, user_id AS userId, customer_name AS customerName, phone, address,
@@ -67,4 +87,46 @@ export async function findById(id) {
     [id]
   );
   return { ...order, items };
+}
+
+export async function updateStatus(id, status) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    // Khóa dòng đơn hàng để tránh xử lý trùng lặp đồng thời
+    const [orders] = await conn.query("SELECT id, status FROM orders WHERE id = ? FOR UPDATE", [id]);
+    const order = orders[0];
+    if (!order) {
+      throw new HttpError(404, "Không tìm thấy đơn hàng");
+    }
+
+    // Nếu đơn đã hủy rồi thì không cho đổi tiếp (tránh cộng lại tồn kho nhiều lần)
+    if (order.status === "cancelled" && status !== "cancelled") {
+      throw new HttpError(409, "Đơn hàng đã hủy, không thể cập nhật trạng thái khác");
+    }
+
+    // Chỉ hoàn lại tồn kho đúng 1 lần khi chuyển từ trạng thái khác sang "cancelled"
+    if (status === "cancelled" && order.status !== "cancelled") {
+      const [items] = await conn.query(
+        "SELECT product_id, quantity FROM order_items WHERE order_id = ?",
+        [id]
+      );
+      for (const item of items) {
+        await conn.query("UPDATE products SET stock = stock + ? WHERE id = ?", [
+          item.quantity,
+          item.product_id,
+        ]);
+      }
+    }
+
+    await conn.query("UPDATE orders SET status = ? WHERE id = ?", [status, id]);
+    await conn.commit();
+    return findById(id);
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
